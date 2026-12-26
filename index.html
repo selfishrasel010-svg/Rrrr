@@ -4,6 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="theme-color" content="#0F3D5E">
+<link rel="manifest" href="data:application/manifest+json,{%22name%22:%22AI%20Rx%20Safety%20Checker%22,%22short_name%22:%22Rx%20Safety%22,%22start_url%22:%22.%22,%22display%22:%22standalone%22,%22background_color%22:%22%23F1F5F9%22,%22theme_color%22:%22%230F3D5E%22}">
 <title>AI Rx Safety & Interaction Checker (Online Vision v5)</title>
 <style>
   :root {
@@ -323,39 +324,72 @@ function renderParsedPreview(list) {
   `).join("");
 }
 
+function escapeAttr(s) {
+  return String(s || "").replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
+}
+
+function getMedMetaHtml(m) {
+  const match = lookupMedicine(m.brand, m.generic);
+  const genericText = match ? match.generic : (m.generic || (lang === "bn" ? "শনাক্ত হয়নি" : "Unmapped"));
+  const usesText = m.customUses || (match ? (lang === "bn" ? match.uses_bn : match.uses_en) : (lang === "bn" ? "কাজ: জেনেরিক বা ব্র্যান্ড নাম লিখলে দেখাবে।" : "Uses: Enter brand or generic."));
+  const strengths = match ? match.strengths : ["250 mg", "500 mg", "1 ml Inj"];
+
+  const metaHtml = `
+    <div class="active-generic"><span class="tag-form" style="margin-right:6px;">${escapeAttr(m.form || "RX")}</span>${lang === "bn" ? "সক্রিয় জেনেরিক:" : "Active Generic:"} ${escapeAttr(genericText)} ${m.strength ? "• " + escapeAttr(m.strength) : ""}</div>
+    <div class="active-uses">${lang === "bn" ? "কাজ:" : "Uses:"} ${escapeAttr(usesText)}</div>
+    ${m.sig ? `<div class="active-sig">${lang === "bn" ? "নির্দেশনা:" : "Sig:"} ${escapeAttr(m.sig)}</div>` : ""}
+  `;
+  return { metaHtml, strengths };
+}
+
+function syncMedCardMeta(idx) {
+  const m = medicines[idx];
+  const card = document.querySelector(`.med-card[data-idx="${idx}"]`);
+  if (!m || !card) return;
+  const { metaHtml, strengths } = getMedMetaHtml(m);
+  const metaEl = card.querySelector(".active-meta");
+  const chipsEl = card.querySelector(".strength-chips");
+  if (metaEl) metaEl.innerHTML = metaHtml;
+  if (chipsEl) {
+    chipsEl.innerHTML = strengths.map(s => `<button class="s-chip ${m.strength === s ? 'active' : ''}" type="button" onclick="setStrength(${idx},'${escapeAttr(s)}')">${escapeAttr(s)}</button>`).join("");
+  }
+}
+
 function renderMeds() {
   const list = document.getElementById("medList");
   if (!medicines.length) medicines.push(createRow());
   list.innerHTML = medicines.map((m, idx) => {
-    const match = lookupMedicine(m.brand, m.generic);
-    const genericText = match ? match.generic : (m.generic || (lang === "bn" ? "শনাক্ত হয়নি" : "Unmapped"));
-    const usesText = m.customUses || (match ? (lang === "bn" ? match.uses_bn : match.uses_en) : (lang === "bn" ? "কাজ: জেনেরিক বা ব্র্যান্ড নাম লিখলে দেখাবে।" : "Uses: Enter brand or generic."));
-    const strengths = match ? match.strengths : ["250 mg", "500 mg", "1 ml Inj"];
+    const { metaHtml, strengths } = getMedMetaHtml(m);
 
     return `
-      <div class="med-card">
+      <div class="med-card" data-idx="${idx}">
         <div class="med-grid">
-          <div class="field"><label>${lang === "bn" ? "ব্র্যান্ড নাম" : "Brand Name"}</label><input type="text" value="${m.brand}" oninput="updateMed(${idx},'brand',this.value)"></div>
-          <div class="field"><label>${lang === "bn" ? "জেনেরিক নাম" : "Generic Name"}</label><input type="text" value="${m.generic}" oninput="updateMed(${idx},'generic',this.value)"></div>
-          <div class="field"><label>${lang === "bn" ? "স্ট্রেন্থ" : "Strength"}</label><input type="text" value="${m.strength}" oninput="updateMed(${idx},'strength',this.value)"></div>
-          <div class="field"><label>${lang === "bn" ? "সেবনবিধি (Sig)" : "Dose / Sig"}</label><input type="text" value="${m.sig || ""}" oninput="updateMed(${idx},'sig',this.value)"></div>
+          <div class="field"><label>${lang === "bn" ? "ব্র্যান্ড নাম" : "Brand Name"}</label><input type="text" data-field="brand" value="${escapeAttr(m.brand)}" oninput="updateMed(${idx},'brand',this.value)"></div>
+          <div class="field"><label>${lang === "bn" ? "জেনেরিক নাম" : "Generic Name"}</label><input type="text" data-field="generic" value="${escapeAttr(m.generic)}" oninput="updateMed(${idx},'generic',this.value)"></div>
+          <div class="field"><label>${lang === "bn" ? "স্ট্রেন্থ" : "Strength"}</label><input type="text" data-field="strength" value="${escapeAttr(m.strength)}" oninput="updateMed(${idx},'strength',this.value)"></div>
+          <div class="field"><label>${lang === "bn" ? "সেবনবিধি (Sig)" : "Dose / Sig"}</label><input type="text" data-field="sig" value="${escapeAttr(m.sig || "")}" oninput="updateMed(${idx},'sig',this.value)"></div>
           <button class="btn btn-danger" type="button" onclick="removeMed(${idx})">✕</button>
         </div>
-        <div class="active-meta">
-          <div class="active-generic"><span class="tag-form" style="margin-right:6px;">${m.form || "RX"}</span>${lang === "bn" ? "সক্রিয় জেনেরিক:" : "Active Generic:"} ${genericText} ${m.strength ? "• " + m.strength : ""}</div>
-          <div class="active-uses">${lang === "bn" ? "কাজ:" : "Uses:"} ${usesText}</div>
-          ${m.sig ? `<div class="active-sig">${lang === "bn" ? "নির্দেশনা:" : "Sig:"} ${m.sig}</div>` : ""}
-        </div>
+        <div class="active-meta">${metaHtml}</div>
         <div class="strength-chips">
-          ${strengths.map(s => `<button class="s-chip ${m.strength === s ? 'active' : ''}" type="button" onclick="setStrength(${idx},'${s}')">${s}</button>`).join("")}
+          ${strengths.map(s => `<button class="s-chip ${m.strength === s ? 'active' : ''}" type="button" onclick="setStrength(${idx},'${escapeAttr(s)}')">${escapeAttr(s)}</button>`).join("")}
         </div>
       </div>
     `;
   }).join("");
 }
 
-window.updateMed = (idx, f, v) => { medicines[idx][f] = v; renderMeds(); };
-window.setStrength = (idx, s) => { medicines[idx].strength = s; renderMeds(); };
+window.updateMed = (idx, f, v) => {
+  medicines[idx][f] = v;
+  syncMedCardMeta(idx);
+};
+window.setStrength = (idx, s) => {
+  medicines[idx].strength = s;
+  const card = document.querySelector(`.med-card[data-idx="${idx}"]`);
+  const input = card && card.querySelector('input[data-field="strength"]');
+  if (input) input.value = s;
+  syncMedCardMeta(idx);
+};
 window.removeMed = (idx) => { medicines.splice(idx, 1); renderMeds(); };
 document.getElementById("addRowBtn").addEventListener("click", () => { medicines.push(createRow()); renderMeds(); });
 
